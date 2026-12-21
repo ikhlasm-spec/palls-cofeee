@@ -24,19 +24,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [apiStatus, setApiStatus] = useState<ApiStatus>('loading');
   const [loadError, setLoadError] = useState('');
+  const [auxiliaryError, setAuxiliaryError] = useState(false);
   const savedCart = useRef<{ cart:CartItem[]; customer:Customer | null } | null>(null);
   const pending = useRef<AbortController | null>(null);
   const reload = useCallback(async () => {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
-    setApiStatus('loading'); setLoadError('');
+    setApiStatus('loading'); setLoadError(''); setAuxiliaryError(false);
     try {
-      const [menu, customers, transactions] = await Promise.all([
-        api.menus.list(controller.signal),
+      const auxiliary = Promise.allSettled([
         api.customers.list('', controller.signal),
         api.transactions.list('', controller.signal),
       ]);
+      const menu = await api.menus.list(controller.signal);
       if (controller.signal.aborted) return;
       const saved = savedCart.current;
       savedCart.current = null;
@@ -48,12 +49,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             && Number.isInteger(item.quantity) && item.quantity > 0
             && Number.isInteger(item.shots) && item.shots >= 0 && item.shots <= (drink.shots ? 3 : 0);
         });
-        const selected = saved ? saved.customer : s.customer;
-        return { ...s, categories:menu.categories, extraShotPrice:menu.extraShotPrice, drinks:menu.drinks, customers, transactions, cart,
-          customer:selected ? customers.find(c => c.id === selected.id) || null : null };
+        return { ...s, categories:menu.categories, extraShotPrice:menu.extraShotPrice, drinks:menu.drinks, cart,
+          customer:saved ? saved.customer : s.customer };
       });
       setReady(true);
       setApiStatus('ready');
+      const [customerResult, transactionResult] = await auxiliary;
+      if (controller.signal.aborted) return;
+      setAuxiliaryError(customerResult.status === 'rejected' || transactionResult.status === 'rejected');
+      setStore(s => {
+        const customers = customerResult.status === 'fulfilled' ? customerResult.value : s.customers;
+        const transactions = transactionResult.status === 'fulfilled'
+          ? [...s.transactions.filter(t => !transactionResult.value.some(x => x.id === t.id)), ...transactionResult.value]
+          : s.transactions;
+        return { ...s, customers, transactions,
+          customer:s.customer && customerResult.status === 'fulfilled' ? customers.find(c => c.id === s.customer?.id) || null : s.customer };
+      });
     } catch (error) {
       if (controller.signal.aborted) return;
       setApiStatus('error');
@@ -112,6 +123,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return <AppContext.Provider value={{ ...store, total, apiStatus, reload, addItem, changeQuantity, removeItem, clearCart, selectCustomer, saveCustomer, complete }}>
     {apiStatus === 'error' && <div role="alert" className="flex flex-wrap items-center justify-center gap-3 bg-amber-50 px-5 py-3 text-sm text-amber-900">
       <span>{loadError}</span><button onClick={() => void reload()} className="rounded-lg border border-amber-300 px-3 py-1 font-semibold">Coba lagi</button>
+    </div>}
+    {apiStatus === 'ready' && auxiliaryError && <div role="alert" className="flex flex-wrap items-center justify-center gap-3 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+      <span>Sebagian data pelanggan atau transaksi belum dapat dimuat.</span><button onClick={() => void reload()} className="rounded-lg border border-amber-300 px-3 py-1 font-semibold">Coba lagi</button>
     </div>}
     {children}
   </AppContext.Provider>;

@@ -25,7 +25,7 @@ COPY lib ./lib
 COPY components/menu-data.ts ./components/menu-data.ts
 COPY tsconfig.json ./
 USER node
-CMD ["node", "scripts/migrate.mjs"]
+CMD ["sh", "-c", "node scripts/migrate.mjs && node node_modules/tsx/dist/cli.mjs scripts/seed.ts"]
 
 FROM node:24-bookworm-slim AS runner
 WORKDIR /app

@@ -15,11 +15,11 @@ Edit .env.production and replace the example database password and matching DATA
 
 Check `http://localhost:3001/api/health` when using the example APP_PORT of 3001. The health endpoint checks that the database and menu table are available.
 
-For an empty database, the initial PRD menu can be loaded explicitly. Existing menu rows are preserved.
+The migration job also inserts the initial menu. Existing rows with matching IDs are preserved. Missing initial menu IDs are inserted on each deployment.
 
     docker compose --env-file .env.production -f compose.deploy.yaml run --rm --no-deps migrate node --import tsx scripts/seed.ts
 
-Seeding is never automatic during application startup. The PostgreSQL volume persists across container restarts.
+The command above can also load missing initial menu rows manually. The PostgreSQL volume persists across container restarts.
 
 ## Node.js or managed PostgreSQL
 
