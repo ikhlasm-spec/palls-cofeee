@@ -1,13 +1,15 @@
 'use client';
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { type CartItem, type Drink, drinks as defaultDrinks, itemKey, unitPrice } from './menu-data';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { type CartItem, type Drink, type Category, itemKey, unitPrice } from './menu-data';
 import type { Customer, Method, Transaction } from '@/lib/types';
+import { api, ApiError } from '@/lib/api/client';
 export type { Customer, Method, Transaction } from '@/lib/types';
 export { normalizePhone } from '@/lib/types';
-type Store = { drinks: Drink[]; cart: CartItem[]; customers: Customer[]; transactions: Transaction[]; customer: Customer | null };
-const initial: Store = { drinks:defaultDrinks, cart: [], customers: [], transactions: [], customer: null };
+type Store = { categories: Category[]; extraShotPrice: number; drinks: Drink[]; cart: CartItem[]; customers: Customer[]; transactions: Transaction[]; customer: Customer | null };
+type ApiStatus = 'loading' | 'ready' | 'error';
+const initial: Store = { categories:[], extraShotPrice:0, drinks:[], cart:[], customers:[], transactions:[], customer:null };
 type Context = Store & {
-  total: number;
+  total: number; apiStatus: ApiStatus; reload: () => Promise<void>;
   addItem: (item: CartItem, editIndex?: number) => void;
   changeQuantity: (index: number, delta: number) => void;
   removeItem: (index: number) => void;
@@ -17,37 +19,68 @@ type Context = Store & {
   complete: (method: Method, received: number | null, requestId: string) => Promise<Transaction | null>;
 };
 const AppContext = createContext<Context | null>(null);
-async function readResponse<T>(response: Response): Promise<T> {
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Permintaan gagal. Coba kembali.');
-  return data as T;
-}
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [store, setStore] = useState<Store>(initial);
   const [ready, setReady] = useState(false);
+  const [apiStatus, setApiStatus] = useState<ApiStatus>('loading');
   const [loadError, setLoadError] = useState('');
+  const savedCart = useRef<{ cart:CartItem[]; customer:Customer | null } | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const reload = useCallback(async () => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setApiStatus('loading'); setLoadError('');
+    try {
+      const [menu, customers, transactions] = await Promise.all([
+        api.menus.list(controller.signal),
+        api.customers.list('', controller.signal),
+        api.transactions.list('', controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      const saved = savedCart.current;
+      savedCart.current = null;
+      setStore(s => {
+        const cart = (saved?.cart ?? s.cart).filter(item => {
+          const drink = menu.drinks.find(d => d.id === item.drinkId);
+          return drink && drink.temperatures.includes(item.temperature)
+            && (drink.id === 'espresso' ? item.size === null : item.size === 240 || (item.size === 500 && !!drink.largePrice))
+            && Number.isInteger(item.quantity) && item.quantity > 0
+            && Number.isInteger(item.shots) && item.shots >= 0 && item.shots <= (drink.shots ? 3 : 0);
+        });
+        const selected = saved ? saved.customer : s.customer;
+        return { ...s, categories:menu.categories, extraShotPrice:menu.extraShotPrice, drinks:menu.drinks, customers, transactions, cart,
+          customer:selected ? customers.find(c => c.id === selected.id) || null : null };
+      });
+      setReady(true);
+      setApiStatus('ready');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setApiStatus('error');
+      setLoadError(error instanceof Error ? error.message : 'Data belum dapat dimuat.');
+    }
+  }, []);
   useEffect(() => {
     try {
       const saved = localStorage.getItem('pals-coffemate-v2-cart');
-      if (saved) { const data = JSON.parse(saved); setStore(s => ({ ...s, cart:data.cart || [], customer:data.customer || null })); }
+      if (saved) {
+        const data = JSON.parse(saved);
+        savedCart.current = { cart:Array.isArray(data.cart) ? data.cart : [], customer:data.customer || null };
+      }
     } catch {}
-    setReady(true);
-    let active = true;
-    Promise.all([
-      fetch('/api/menus', { cache:'no-store' }).then(r => readResponse<{ drinks:Drink[] }>(r)),
-      fetch('/api/customers', { cache:'no-store' }).then(r => readResponse<Customer[]>(r)),
-      fetch('/api/transactions', { cache:'no-store' }).then(r => readResponse<Transaction[]>(r))
-    ]).then(([menu, customers, transactions]) => {
-      if (active) setStore(s => ({ ...s, drinks:menu.drinks, customers, transactions, customer:s.customer ? customers.find(c => c.id === s.customer?.id) || null : null }));
-    }).catch(() => { if (active) setLoadError('Database belum dapat dimuat. Muat ulang halaman untuk mencoba kembali.'); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => { if (ready) { try { localStorage.setItem('pals-coffemate-v2-cart', JSON.stringify({ cart:store.cart, customer:store.customer })); } catch {} } }, [store.cart, store.customer, ready]);
-  const total = store.cart.reduce((sum, item) => sum + unitPrice(item, store.drinks) * item.quantity, 0);
+    void reload();
+    return () => pending.current?.abort();
+  }, [reload]);
+  useEffect(() => {
+    if (ready) {
+      try { localStorage.setItem('pals-coffemate-v2-cart', JSON.stringify({ cart:store.cart, customer:store.customer })); } catch {}
+    }
+  }, [store.cart, store.customer, ready]);
+  const total = store.cart.reduce((sum, item) => sum + unitPrice(item, store.drinks, store.extraShotPrice) * item.quantity, 0);
   const addItem = (item: CartItem, editIndex?: number) => setStore(s => {
     const cart = s.cart.filter((_, i) => i !== editIndex);
     const match = cart.findIndex(x => itemKey(x) === itemKey(item));
-    if (match >= 0) cart[match] = { ...cart[match], quantity: cart[match].quantity + item.quantity };
+    if (match >= 0) cart[match] = { ...cart[match], quantity:cart[match].quantity + item.quantity };
     else if (editIndex !== undefined) cart.splice(editIndex, 0, item);
     else cart.push(item);
     return { ...s, cart };
@@ -57,23 +90,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearCart = () => setStore(s => ({ ...s, cart:[], customer:null }));
   const selectCustomer = (customer: Customer | null) => setStore(s => ({ ...s, customer }));
   const saveCustomer = async (customer: Customer) => {
-    const response = await fetch('/api/customers', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(customer) });
-    if (response.status === 409) return false;
-    const created = await readResponse<Customer>(response);
-    setStore(s => ({ ...s, customers:[...s.customers, created] }));
-    return true;
+    try {
+      const created = await api.customers.create(customer);
+      setStore(s => ({ ...s, customers:[...s.customers, created] }));
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        const existing = error.details.customer;
+        if (existing) setStore(s => ({ ...s, customers:[...s.customers.filter(c => c.id !== existing.id), existing] }));
+        return false;
+      }
+      throw error;
+    }
   };
   const complete = async (method: Method, received: number | null, requestId: string) => {
     if (!store.cart.length) return null;
-    const response = await fetch('/api/transactions', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ requestId, items:store.cart, customerId:store.customer?.id || null, method, received }) });
-    const transaction = await readResponse<Transaction>(response);
+    const transaction = await api.transactions.create({ requestId, items:store.cart, customerId:store.customer?.id || null, method, received });
     setStore(s => ({ ...s, cart:[], customer:null, transactions:[transaction, ...s.transactions.filter(t => t.id !== transaction.id)] }));
     return transaction;
   };
-  return <AppContext.Provider value={{ ...store, total, addItem, changeQuantity, removeItem, clearCart, selectCustomer, saveCustomer, complete }}>
-    {loadError && <div role="alert" className="bg-amber-50 px-5 py-3 text-center text-sm text-amber-900">{loadError}</div>}
+  return <AppContext.Provider value={{ ...store, total, apiStatus, reload, addItem, changeQuantity, removeItem, clearCart, selectCustomer, saveCustomer, complete }}>
+    {apiStatus === 'error' && <div role="alert" className="flex flex-wrap items-center justify-center gap-3 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+      <span>{loadError}</span><button onClick={() => void reload()} className="rounded-lg border border-amber-300 px-3 py-1 font-semibold">Coba lagi</button>
+    </div>}
     {children}
   </AppContext.Provider>;
 }
 export function useApp() { const context = useContext(AppContext); if (!context) throw new Error('AppProvider required'); return context; }
+
 

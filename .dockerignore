@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+.next*
+.git
+.env*
+.pnpm-store
+.node_modules-interrupted
+.local-postgres
+Desktop
+data
+*.tsbuildinfo
+*.log

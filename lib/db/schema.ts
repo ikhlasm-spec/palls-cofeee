@@ -1,6 +1,6 @@
 import { pgTable, text, integer, serial, jsonb, boolean } from 'drizzle-orm/pg-core';
-import type { CartItem, Category, Temperature } from '@/components/menu-data';
-import type { Customer, Method } from '@/lib/types';
+import type { Category, Temperature } from '@/components/menu-data';
+import type { Customer, Method, TransactionItem } from '@/lib/types';
 export const menuItems = pgTable('menu_items', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -24,7 +24,7 @@ export const transactions = pgTable('transactions', {
   id: text('id').notNull().unique(),
   requestId: text('request_id').notNull().unique(),
   date: text('date').notNull(),
-  items: jsonb('items').$type<CartItem[]>().notNull(),
+  items: jsonb('items').$type<TransactionItem[]>().notNull(),
   customer: jsonb('customer').$type<Customer | null>(),
   total: integer('total').notNull(),
   method: text('method').$type<Method>().notNull(),

@@ -29,13 +29,21 @@
     }
   },
   "include": [
+    ".next/types/**/*.ts",
+    "app/**/*.ts",
+    "app/**/*.tsx",
+    "components/**/*.ts",
+    "components/**/*.tsx",
+    "drizzle.config.ts",
+    "lib/**/*.ts",
     "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
-    ".next/types/**/*.ts"
+    "scripts/**/*.ts",
+    "tailwind.config.ts"
   ],
   "exclude": [
     "node_modules",
-    ".node_modules-interrupted"
+    ".node_modules-interrupted",
+    ".local-postgres",
+    "Desktop"
   ]
 }

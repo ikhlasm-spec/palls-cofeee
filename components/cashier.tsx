@@ -3,12 +3,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Coffee, Droplets, CupSoda, Search, Plus, History, ReceiptText, UserRoundPlus, UserRound, Snowflake, Flame, Trash2, Pencil, CreditCard, ChevronRight } from 'lucide-react';
 import { Button, cn } from './ui/button';
-import { categories, type Category, type Drink, type CartItem, rupiah, unitPrice, itemKey } from './menu-data';
+import { type Category, type Drink, type CartItem, rupiah, unitPrice, itemKey } from './menu-data';
 import { useApp, type Transaction } from './app-state';
 import { CoffeeArt, EmptyOrderArt } from './coffee-art';
 import { CustomerDialog, MenuDialog, PaymentDialog, ReceiptDialog, Stepper } from './flows';
 
-const categoryIcons = [CupSoda, Droplets, Coffee];
+const categoryIcons = { 'Milkhy Ways':CupSoda, 'Manual Brew':Droplets, 'Black Coffee':Coffee };
 export function Cashier() {
   const [category, setCategory] = useState<Category>('Milkhy Ways');
   const [search, setSearch] = useState('');
@@ -16,8 +16,9 @@ export function Cashier() {
   const [customerOpen, setCustomerOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [receipt, setReceipt] = useState<Transaction | null>(null);
-  const { drinks, cart, customer, total, changeQuantity, removeItem, selectCustomer, transactions } = useApp();
-  const visible = drinks.filter(d => search.trim() ? d.name.toLowerCase().includes(search.toLowerCase().trim()) : d.category === category);
+  const { categories, extraShotPrice, drinks, cart, customer, total, apiStatus, changeQuantity, removeItem, selectCustomer, transactions } = useApp();
+  const selectedCategory = categories.includes(category) ? category : categories[0];
+  const visible = drinks.filter(d => search.trim() ? d.name.toLowerCase().includes(search.toLowerCase().trim()) : d.category === selectedCategory);
   const count = cart.reduce((n, i) => n+i.quantity, 0);
   return <main className="mx-auto max-w-[1600px] px-5 pb-12 pt-8 md:px-9 xl:px-12">
     <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
@@ -33,9 +34,9 @@ export function Cashier() {
           <div className="flex items-center gap-2.5"><h2 className="text-[22px] font-bold tracking-[-0.045em]">Katalog menu</h2><span className="rounded-full bg-[#e4f1ea] px-2.5 py-1 text-xs font-semibold text-[#095d40]">{visible.length} menu</span></div>
           <div className="relative w-full sm:w-[218px]"><Search size={17} className="absolute left-3.5 top-3 text-[#64746b]"/><input aria-label="Cari menu" placeholder="Cari menu..." value={search} onChange={e => setSearch(e.target.value)} className="h-11 w-full rounded-xl border border-[#dce5df] bg-white pl-10 pr-3 text-sm outline-none placeholder:text-[#849289] focus:border-[#095d40]"/></div>
         </div>
-        <div className="mb-5 flex flex-wrap gap-2" aria-label="Kategori menu">{categories.map((c,i) => {
-          const Icon = categoryIcons[i];
-          return <button key={c} onClick={() => { setCategory(c); setSearch(''); }} aria-pressed={category === c && !search} className={cn('flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition-colors', category === c && !search ? 'border-[#095d40] bg-[#095d40] text-white shadow-sm' : 'border-[#dce5df] bg-white text-[#52645a] hover:border-[#a7bcae] hover:bg-[#eff5f0]')}><Icon size={17}/>{c}</button>;
+        <div className="mb-5 flex flex-wrap gap-2" aria-label="Kategori menu">{categories.map(c => {
+          const Icon = categoryIcons[c];
+          return <button key={c} onClick={() => { setCategory(c); setSearch(''); }} aria-pressed={selectedCategory === c && !search} className={cn('flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition-colors', selectedCategory === c && !search ? 'border-[#095d40] bg-[#095d40] text-white shadow-sm' : 'border-[#dce5df] bg-white text-[#52645a] hover:border-[#a7bcae] hover:bg-[#eff5f0]')}><Icon size={17}/>{c}</button>;
         })}</div>
         {visible.length ? <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-3">
           {visible.map(d => <button key={d.id} onClick={() => setSelection({ drink:d })} className="group overflow-hidden rounded-2xl border border-[#dce5df] bg-white text-left shadow-[0_2px_5px_rgba(23,53,41,0.035)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9bb7a3] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#095d40]">
@@ -54,7 +55,7 @@ export function Cashier() {
               </div>
             </div>
           </button>)}
-        </div> : <div className="rounded-2xl border border-dashed border-[#cbd9ce] bg-white p-12 text-center text-sm text-[#64746b]">Menu tidak ditemukan. Coba kata kunci lain.</div>}
+        </div> : <div className="rounded-2xl border border-dashed border-[#cbd9ce] bg-white p-12 text-center text-sm text-[#64746b]">{apiStatus === 'loading' ? 'Memuat menu...' : apiStatus === 'error' ? 'Menu belum dapat dimuat.' : 'Menu tidak ditemukan. Coba kata kunci lain.'}</div>}
       </section>
       <aside className="overflow-hidden rounded-[20px] border border-[#dce5df] bg-white shadow-[0_4px_16px_rgba(23,53,41,0.055)]">
         <div className="relative overflow-hidden bg-[#095d40] px-5 py-5 text-white">
@@ -74,14 +75,14 @@ export function Cashier() {
               return <div key={itemKey(item)} className="rounded-xl border border-[#dce5df] p-3">
                 <div className="flex items-start justify-between gap-2"><div><div className="font-bold">{d.name}</div><div className="mt-1 text-xs text-[#64746b]">{item.temperature} · {item.size ? item.size+' ml' : 'Sesuai resep'}{item.shots ? ' · +'+item.shots+' shot' : ''}</div></div>
                   <div className="flex"><button aria-label={'Edit '+d.name} onClick={() => setSelection({ drink:d, editing:{ item, index:i } })} className="rounded-lg p-1.5 text-[#64746b] hover:bg-[#e4f1ea]"><Pencil size={15}/></button><button aria-label={'Hapus '+d.name} onClick={() => removeItem(i)} className="rounded-lg p-1.5 text-[#a64a43] hover:bg-red-50"><Trash2 size={15}/></button></div></div>
-                <div className="mt-3 flex items-center justify-between gap-2"><Stepper value={item.quantity} onMinus={() => changeQuantity(i,-1)} onPlus={() => changeQuantity(i,1)}/><span className="text-sm font-bold text-[#095d40]">{rupiah(unitPrice(item, drinks)*item.quantity)}</span></div>
+                <div className="mt-3 flex items-center justify-between gap-2"><Stepper value={item.quantity} onMinus={() => changeQuantity(i,-1)} onPlus={() => changeQuantity(i,1)}/><span className="text-sm font-bold text-[#095d40]">{rupiah(unitPrice(item, drinks, extraShotPrice)*item.quantity)}</span></div>
               </div>;
             })}</div> : <div className="flex min-h-[205px] flex-col items-center justify-center py-3 text-center"><EmptyOrderArt/><p className="mt-1 text-sm font-bold text-[#405648]">Belum ada pesanan</p><p className="mt-1 max-w-[230px] text-xs leading-relaxed text-[#64746b]">Pilih menu di katalog untuk menambahkan item.</p></div>}
           </div>
           <div className="border-t border-[#dce5df] pt-4">
             <div className="mb-1 flex justify-between text-sm text-[#64746b]"><span>Subtotal</span><span>{rupiah(total)}</span></div>
             <div className="mb-4 mt-3 flex items-center justify-between"><span className="font-bold">Total</span><span className="text-[26px] font-extrabold tracking-[-0.05em] text-[#173b2c]">{rupiah(total)}</span></div>
-            <Button className="h-12 w-full text-base" disabled={!cart.length} onClick={() => setPaymentOpen(true)}><CreditCard size={19}/> Bayar sekarang</Button>
+            <Button className="h-12 w-full text-base" disabled={!cart.length || apiStatus !== 'ready'} onClick={() => setPaymentOpen(true)}><CreditCard size={19}/> Bayar sekarang</Button>
           </div>
         </div>
       </aside>
@@ -92,4 +93,6 @@ export function Cashier() {
     {receipt && <ReceiptDialog transaction={receipt} onClose={() => setReceipt(null)}/>}
   </main>;
 }
+
+
 

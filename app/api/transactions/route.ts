@@ -4,6 +4,7 @@ import { customers, transactions } from '@/lib/db/schema';
 import { apiError, getTransactions, transactionView, getMenus } from '@/lib/server-data';
 import { unitPrice, type CartItem, type Drink } from '@/components/menu-data';
 import type { Method } from '@/lib/types';
+import { EXTRA_SHOT_PRICE } from '@/lib/menu-config';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
@@ -28,7 +29,8 @@ export async function POST(request: Request) {
     if (drink.id === 'espresso' ? item.size !== null : item.size !== 240 && !(item.size === 500 && drink.largePrice)) return apiError('Ukuran menu tidak tersedia.');
     items.push({ drinkId:drink.id, temperature:item.temperature, size:item.size, shots:item.shots, quantity:item.quantity });
   }
-  const total = items.reduce((sum,item) => sum + unitPrice(item, drinks)*item.quantity, 0);
+  const snapshot = items.map(item => ({ ...item, name:drinks.find(d => d.id === item.drinkId)!.name, unitPrice:unitPrice(item, drinks, EXTRA_SHOT_PRICE) }));
+  const total = snapshot.reduce((sum,item) => sum + item.unitPrice*item.quantity, 0);
   const received = method === 'Cash' ? body.received : null;
   if (method === 'Cash' && (!Number.isSafeInteger(received) || received < total)) return apiError('Nominal pembayaran masih kurang.');
   try {
@@ -37,7 +39,7 @@ export async function POST(request: Request) {
     if (previous.length) return Response.json(transactionView(previous[0]));
     const customer = body.customerId ? (await db.select().from(customers).where(eq(customers.id, String(body.customerId))))[0] : null;
     if (body.customerId && !customer) return apiError('Customer tidak ditemukan.');
-    const [row] = await db.insert(transactions).values({ id:crypto.randomUUID(), requestId:body.requestId, date:new Date().toISOString(), items, customer:customer || null, total, method, received, change:received === null ? null : received-total }).returning();
+    const [row] = await db.insert(transactions).values({ id:crypto.randomUUID(), requestId:body.requestId, date:new Date().toISOString(), items:snapshot, customer:customer || null, total, method, received, change:received === null ? null : received-total }).returning();
     return Response.json(transactionView(row), { status:201 });
   } catch {
     try {

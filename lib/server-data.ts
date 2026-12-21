@@ -1,5 +1,4 @@
-import { desc } from 'drizzle-orm';
-import { drinks as defaultDrinks } from '@/components/menu-data';
+import { asc, desc } from 'drizzle-orm';
 import { db, initializeDatabase } from './db';
 import { customers, transactions, menuItems } from './db/schema';
 import type { Transaction } from './types';
@@ -15,13 +14,10 @@ export async function getTransactions() {
   return (await db.select().from(transactions).orderBy(desc(transactions.sequence))).map(transactionView);
 }
 export function apiError(message: string, status = 400) {
-  return Response.json({ error: message }, { status });
+  return Response.json({ error:message }, { status });
 }
-
 export async function getMenus() {
   await initializeDatabase();
-  const rows = await db.select().from(menuItems);
-  const order = new Map(defaultDrinks.map((drink, index) => [drink.id, index]));
-  return rows.map(row => ({ ...row, largePrice:row.largePrice ?? undefined })).sort((a,b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
+  const rows = await db.select().from(menuItems).orderBy(asc(menuItems.name));
+  return rows.map(row => ({ ...row, largePrice:row.largePrice ?? undefined }));
 }
-

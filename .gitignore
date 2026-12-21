@@ -6,3 +6,6 @@ node_modules/
 data/
 !.env.example
 .node_modules-interrupted/
+.local-postgres/
+.next-deploy/
+!.env.production.example

@@ -36,3 +36,7 @@ Migration SQL disimpan di folder drizzle. Jalankan migration sebelum seed.
 Keranjang disimpan di browser. Pelanggan, menu, dan transaksi disimpan di PostgreSQL. QRIS dan transfer dikonfirmasi manual. Better Auth belum diimplementasikan. API belum ditujukan untuk deployment publik.
 
 Logo tersedia di public/pals-logo.png.
+
+## Deployment
+
+Lihat [deployment guide](docs/deployment.md) untuk Docker dan Node.js.
