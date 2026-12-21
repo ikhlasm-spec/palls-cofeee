@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.pnpm-store/
+*.tsbuildinfo
+.env*
+data/
+!.env.example
+.node_modules-interrupted/
